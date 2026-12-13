@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'">
+<title>Stillkey · Receive</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:32px 22px;max-width:480px;background:#f3f6f5;color:#142e2c;font:16px/1.5 system-ui}
+b{color:#087562}h1{font-size:30px;margin:20px 0 0}input,button,textarea{width:100%;padding:13px;border:1px solid #b2c5bd;border-radius:10px;font:inherit;background:white;margin:6px 0 18px}
+button{color:white;background:#096955;font-weight:600;cursor:pointer}textarea{height:80px}p{color:#536762}
+#secret{font-size:21px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}#status{color:#9e3b18}
+@media (prefers-color-scheme:dark){
+  :root{color-scheme:dark}
+  body{background:#141d20;color:#edf6f3}
+  b{color:#81e6c1}p{color:#a5bbb6}
+  input,textarea{background:#1b292d;border-color:#465d60;color:#edf6f3}
+  input::placeholder,textarea::placeholder{color:#a5bbb6}
+  button{background:#81e6c1;color:#0b3028;border-color:#81e6c1}
+  :focus-visible{outline:2px solid #5fd7b0;outline-offset:3px}
+  #status{color:#ffb39e}
+}
+</style></head>
+<body>
+<b>Stillkey &nbsp; / &nbsp; Offline transfer</b>
+<h1>Receive a password</h1>
+<p>Scan the QR from Stillkey. Then switch the PC to the separate code. Both steps must finish within two minutes.</p>
+<section id="form">
+<label id="scan" hidden>Scan from camera or photo<input type="file" id="photo" accept="image/*" capture="environment"></label>
+<label>Encrypted QR text<textarea id="packet" placeholder="SK1.…" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea></label>
+<label>Transfer code<input type="password" id="code" maxlength="30" autocomplete="off" spellcheck="false" placeholder="5 groups of 4 characters"></label>
+<button id="open">Reveal for 20 seconds</button>
+</section>
+<div role="status" id="status"></div>
+<section id="result" hidden><pre id="secret"></pre><button id="clear">Clear now</button></section>
+<p>No server or account. Use a trusted browser and keyboard. A saved QR and code together can be decrypted later.</p>
+<script id="protocol">
+async function unseal(packet, code, now) {
+    if (!/^SK1\.[a-zA-Z0-9_-]{1,950}={0,2}$/.test(packet)) throw Error()
+    const bytes = Uint8Array.from(atob(packet.slice(4).replace(/-/g,"+").replace(/_/g,"/")), c=>c.charCodeAt(0))
+    const enc = new TextEncoder()
+    const material = await crypto.subtle.importKey("raw", enc.encode(code.replace(/[\s-]/g,"").toUpperCase()), "PBKDF2", false, ["deriveKey"])
+    const key = await crypto.subtle.deriveKey({name:"PBKDF2", hash:"SHA-256", salt:bytes.slice(0,16), iterations:600000}, material, {name:"AES-GCM",length:256}, false, ["decrypt"])
+    const plain = await crypto.subtle.decrypt({name:"AES-GCM", iv:bytes.slice(16,28), additionalData:enc.encode("SK1.")},key,bytes.slice(28))
+    const data = JSON.parse(new TextDecoder().decode(plain))
+    if (!Number.isInteger(data.expires) || data.expires <= now || data.expires > now+150 || typeof data.password !== "string") throw Error()
+    return data.password
+}
+</script>
+<script>
+const el = id => document.getElementById(id)
+let timeout, generation = 0
+function clearAll() {
+    generation++
+    clearTimeout(timeout)
+    el("secret").textContent = el("code").value = el("packet").value = el("photo").value = el("status").textContent = ""
+    el("result").hidden = true
+    el("form").hidden = false
+}
+if (!window.crypto?.subtle) el("status").textContent="Web Crypto unavailable. Open the file in a browser with secure local file support."
+if (window.BarcodeDetector && window.createImageBitmap) el("scan").hidden = false
+el("photo").onchange = async () => {
+    try {
+        const image = await createImageBitmap(el("photo").files[0])
+        const found = await new BarcodeDetector({formats:["qr_code"]}).detect(image)
+        image.close()
+        el("packet").value = found.find(r=>r.rawValue.startsWith("SK1.")).rawValue
+        el("status").textContent = "QR ready."
+    } catch {el("status").textContent = "Scan with your local QR scanner and paste its text above."}
+}
+el("open").onclick = async () => {
+    const id = ++generation
+    try {
+        const value = await unseal(el("packet").value.trim(),el("code").value,Date.now()/1000)
+        if (generation !== id || document.hidden) return
+        clearAll()
+        el("form").hidden = true
+        el("result").hidden = false
+        el("secret").textContent = value
+        timeout = setTimeout(clearAll,20000)
+    } catch {el("status").textContent = "Check your code, QR text, device clock and time limit."}
+}
+el("clear").onclick = clearAll
+window.addEventListener("pagehide",clearAll)
+document.addEventListener("visibilitychange",()=>{if(document.hidden && (el("code").value || !el("result").hidden)) clearAll()})
+</script></body></html>
