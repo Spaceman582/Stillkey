@@ -5,6 +5,7 @@ import os
 import secrets
 import sys
 import time
+import threading
 from pathlib import Path
 
 import modernqt
@@ -14,6 +15,7 @@ from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 
+import siteicons
 import transfer
 from profiles import Profiles
 from usbkey import BINDING, UsbKey
@@ -44,6 +46,8 @@ class Monitor(QAbstractNativeEventFilter):
 
 
 class Bridge(QObject):
+    iconReady = Signal(int, str, str, object)
+    iconBusyChanged = Signal()
     changed = Signal()
     themeChanged = Signal()
     notice = Signal(str, bool)
@@ -68,6 +72,9 @@ class Bridge(QObject):
         if self._theme not in ("light", "dark", "system"):
             self._theme = "dark"
         self.batch = []
+        self.icon_request = 0
+        self.fetching = False
+        self.iconReady.connect(self.finish_icon)
         self.tag = None
         self.last = time.monotonic()
         self.clip_until = self.qr_until = self.clip_sequence = 0
@@ -158,12 +165,55 @@ class Bridge(QObject):
 
     @Property("QVariantList", notify=changed)
     def rows(self):
-        items = [dict(uid=uid, title=e.title or "Untitled", user=e.username or "", url=e.url or "")
+        icons = siteicons.icons(self.v.db)
+        items = [dict(uid=uid, title=e.title or "Untitled", user=e.username or "", url=e.url or "",
+                      site=(name := siteicons.host(e.url or "")), icon=icons.get(name, ""))
                  for uid, e in self.v.entries.items()]
         return sorted(items, key=lambda x: (x["title"].casefold(), x["user"].casefold()))
 
+    @Property(bool, notify=iconBusyChanged)
+    def iconBusy(self):
+        return self.fetching
+
+    def fetch_icon(self, uid, name):
+        self.icon_request += 1
+        token = self.icon_request
+        self.fetching = True
+        self.iconBusyChanged.emit()
+
+        def worker():
+            try:
+                data = siteicons.download(name)
+            except Exception:
+                data = None
+            self.iconReady.emit(token, uid, name, data)
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot(int, str, str, object)
+    def finish_icon(self, token, uid, name, data):
+        if token != self.icon_request:
+            return
+        self.fetching = False
+        self.iconBusyChanged.emit()
+        item = self.v.entries.get(uid)
+        if item is None or siteicons.host(item.url or "") != name:
+            return
+        if not data:
+            self.notice.emit("No supported icon found. Existing icon kept.", True)
+            return
+        try:
+            self.v.change(lambda db: siteicons.cache(db, name, data))
+        except Exception:
+            self.notice.emit("Could not save icon. Check the vault file.", True)
+            return
+        self.changed.emit()
+        self.notice.emit("Icon saved in the encrypted vault.", False)
+
     @Slot()
     def lock(self):
+        self.icon_request += 1
+        self.fetching = False
+        self.iconBusyChanged.emit()
         self.usb.block()
         self.creating_extra = False
         self.clear_clip()
@@ -270,6 +320,14 @@ class Bridge(QObject):
             result["uid"] = v.put(uid, (arg["title"].strip(), arg["user"], arg["password"],
                                        arg["url"], arg["notes"]))
             self.notice.emit("Login saved.", False)
+        elif action in ("fetchIcon", "removeIcon"):
+            name = siteicons.host(v.entries[uid].url or "")
+            if not name or self.fetching or arg.get("site") != name:
+                return {}
+            if action == "fetchIcon":
+                self.fetch_icon(uid, name)
+                return result
+            v.change(lambda db: siteicons.cache(db, name))
         elif action == "delete":
             v.remove(uid)
             self.notice.emit("Moved to the KDBX recycle bin.", False)

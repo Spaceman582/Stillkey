@@ -157,13 +157,24 @@ Window {
     component Back: Button { text: "Back"; variant: "ghost"; onClicked: win.go("view") }
     component Avatar: Rectangle {
         property string name: ""
+        property string iconData: ""
         implicitHeight: 40
         implicitWidth: implicitHeight
         radius: width*.32
         readonly property int n: (name.charCodeAt(0) || 0) % 5
         color: (win.dark ? ["#214c40","#3a3455","#513b29","#293f59","#50343e"]
                          : ["#d9f5eb","#ebe7fa","#fde9d7","#dfedff","#fce2e7"])[n]
+        Image {
+            id: siteImage
+            anchors.centerIn: parent
+            width: parent.width * .76
+            height: width
+            source: parent.iconData
+            fillMode: Image.PreserveAspectFit
+            cache: false
+        }
         Label {
+            visible: siteImage.status !== Image.Ready
             anchors.centerIn: parent
             text: parent.name.slice(0,1).toUpperCase()
             font.pixelSize: parent.width*.46
@@ -369,7 +380,7 @@ Window {
                                 }
                                 contentItem: RowLayout {
                                     spacing: 12
-                                    Avatar { name: row.modelData.title }
+                                    Avatar { name: row.modelData.title; iconData: row.modelData.icon }
                                     ColumnLayout {
                                         spacing: 3
                                         Caption { text: row.modelData.title; font.pixelSize: 15; Layout.fillWidth: true }
@@ -446,7 +457,7 @@ Window {
             Timer { id: hideTimer; interval: 12000; onTriggered: details.hide() }
             RowLayout {
                 spacing: 15
-                Avatar { name: win.item.title || ""; implicitHeight: 60 }
+                Avatar { name: win.item.title || ""; iconData: win.item.icon || ""; implicitHeight: 60 }
                 Heading { text: win.item.title || "" }
                 Button { text: "Edit"; onClicked: win.go("edit") }
             }
@@ -467,8 +478,48 @@ Window {
                 Primary { text: "Copy password"; onClicked: store.run("copy",{uid:win.item.uid,password:true}) }
             }
             Rule {}
-            Caption { text: "Website" }
-            Hint { text: win.item.url || "None"; color: win.ink }
+            RowLayout {
+                ColumnLayout {
+                    Caption { text: "Website" }
+                    Hint { text: win.item.url || "None"; color: win.ink }
+                }
+                Button {
+                    visible: !!win.item.site
+                    objectName: "getIcon"
+                    enabled: !store.iconBusy
+                    text: store.iconBusy ? "Fetching…" : win.item.icon ? "Refresh icon" : "Get icon"
+                    onClicked: iconPrompt.open()
+                }
+                Button {
+                    visible: !!win.item.icon
+                    enabled: !store.iconBusy
+                    text: "Remove icon"
+                    variant: "ghost"
+                    onClicked: store.run("removeIcon", {uid: win.item.uid, site: win.item.site})
+                }
+            }
+            C.Dialog {
+                id: iconPrompt
+                parent: C.Overlay.overlay
+                anchors.centerIn: parent
+                width: 380
+                modal: true
+                padding: 20
+                background: Rectangle { color: win.color; border.color: win.line; radius: 10 }
+                contentItem: ColumnLayout {
+                    spacing: 16
+                    Caption { text: "Download website icon?" }
+                    Hint { text: "Contact " + (win.item.site || "") + " over HTTPS for /favicon.ico? The site will see your IP address. All logins for this host share one encrypted icon." }
+                    RowLayout {
+                        Gap {}
+                        Button { text: "Cancel"; onClicked: iconPrompt.close() }
+                        Primary { objectName: "downloadIcon"; text: "Download"; onClicked: {
+                            iconPrompt.close()
+                            store.run("fetchIcon", {uid: win.item.uid, site: win.item.site})
+                        } }
+                    }
+                }
+            }
             Caption { text: "Notes" }
             Hint { text: win.item.uid && store.field(win.item.uid,"notes") || "No notes"; color: win.ink }
             Rule {}

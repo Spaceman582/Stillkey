@@ -51,3 +51,10 @@ sync.json
 *.tmp
 *.log
 *.pyc
+
+/android/.gradle/
+/android/.kotlin/
+/android/.idea/
+/android/build/
+/android/local.properties
+*.apk

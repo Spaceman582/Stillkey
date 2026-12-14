@@ -2,7 +2,7 @@
   <img src="docs/screenshots/setup.png" width="700" alt="Stillkey vault setup with the dark theme and animated lock dial">
 
   <h1>Stillkey</h1>
-  <p><strong>An offline password vault for Windows.</strong></p>
+  <p><strong>A local password vault for Windows and Android.</strong></p>
   <p>KeePass-compatible storage, separate vaults, and encrypted QR handoff.</p>
   <p><a href="https://github.com/Spaceman582/Stillkey/releases/tag/v0.1.0"><strong>Download for Windows</strong></a> · <a href="#build-from-source">Build from source</a> · <a href="#security-and-limitations">Security and limitations</a></p>
 </div>
@@ -13,9 +13,15 @@
 | --- | --- |
 | ![Open demo vault in the dark theme](docs/screenshots/vault-dark.png) | ![Open demo vault in the light theme](docs/screenshots/vault-light.png) |
 
-The screenshots use fictional accounts in a disposable vault.
+| Android unlock | Android dark | Android light |
+| --- | --- | --- |
+| ![Android unlock](docs/screenshots/android-unlock.png) | ![Android dark](docs/screenshots/android-dark.png) | ![Android light](docs/screenshots/android-light.png) |
+
+These are views of disposable vaults with fictional accounts. The [Android design concept](docs/screenshots/android-concept.png) preceded implementation.
 
 ## Download and run
+
+The Windows v0.1.0 release predates site icons and the native Android client. For current features, [build from source](#build-from-source).
 
 1. Download **Stillkey-Windows-x64.zip** from [Releases](https://github.com/Spaceman582/Stillkey/releases).
 2. Extract the entire archive and open **Stillkey.exe**. Keep the **_internal** folder beside it. The portable Windows x64 build includes Python and Qt.
@@ -31,11 +37,22 @@ The first release is an unsigned preview. Start with disposable credentials. Cho
 | Organize separate vaults | Each vault has its own passphrase, backup, sync history, and optional USB pairing. |
 | Import browser passwords | Review CSV imports from Chrome, Edge, Brave, Firefox, or Safari. The importer supports logins and notes. |
 | Lock the vault | Press **Ctrl+L**, minimize the window, or leave it idle for three minutes. **Ctrl+F** opens search. |
-| Exchange a vault with Android | Sync manually through a shared folder and a compatible KDBX 4 client such as [Keepass2Android](https://github.com/PhilippC/keepass2android). |
+| Exchange a vault with Android | Manually sync a KDBX 4 file with the native [Android app](#android). |
+| Cache site icons | Choose **Get icon** on a login, then confirm the website. Both clients read the same encrypted cache. |
 | Share one password via QR | Open the bundled **Receive.html** in a compatible phone browser and supply the separate code shown in Stillkey. |
 | Unlock with a paired USB drive | Enroll a dedicated removable drive and insert it when prompted. Windows DPAPI binds the pairing to the current Windows user and vault. |
 
 ## Using Stillkey
+
+### Android
+
+The portrait phone app supports Android 11 or later. Choose **Light**, **Dark** or **System** before signing in or in **⋮ → Vault settings**. Create a vault or restore a separate encrypted copy. Each vault has a visible name. To enable fingerprint unlock for the current vault, choose **Vault settings → Enable fingerprint**, confirm your master password and follow the Android prompt. Android can also offer other enrolled Class 3 biometrics. The per-use Keystore key wraps a password-derived credential for this vault. Keep your master password for recovery. Changing the password removes the pairing.
+
+The vault locks after three idle minutes and when the app stops, including during a system file picker. Unlock again to finish the selected operation. Avoid switching apps with unsaved edits. Clipboard cleanup requires foreground access on Android. Use **Transfer via QR** to send one password or **⋮ → Receive via QR** to open an image or pasted packet with the separate code.
+
+### Website icons
+
+Opening, searching, importing and editing logins work offline. Only **Get icon → Download** or a confirmed refresh requests the host's HTTPS `/favicon.ico`. The host sees your IP address and DNS resolution can reveal the domain. No third-party icon service, login fields, URL paths or query strings are used. Redirects are disabled. Supported PNG and ICO images are resized in memory and stored in encrypted KDBX metadata, shared by hostname. Unsupported sites retain their initials. **Remove icon** affects the whole host. Older encrypted backups may retain previous icons.
 
 <details>
 <summary>Back up, restore, or create a separate vault</summary>
@@ -53,7 +70,7 @@ Choose **Create new vault** on the locked screen to start fresh. The existing va
 
 Preview a browser CSV with **Import CSV** and verify the imported entries. Exports contain plaintext passwords. Keep the export private, then remove it when finished.
 
-For Android, use **Android sync** and choose an empty exchange folder for each vault. Open the exchanged <code>Stillkey.kdbx</code> in a compatible KDBX 4 client. Keep the same passphrase, AES-256, and Argon2id settings. Close the phone database and wait for any file transport to finish before syncing on Windows. The app preserves both files if both devices changed them. Back them up before merging offline. Stillkey has no built-in network transport.
+For Android, use **Android sync** on Windows and choose an empty exchange folder for each vault. Transfer <code>Stillkey.kdbx</code> to the phone, then choose **Restore from a backup**. On later exchanges use **⋮ → Sync with PC** and select that same document. Wait for any file transport to finish before syncing on the other device. Neither app transports the file over a network. Keep the same passphrase and AES-256 / Argon2id settings. Unknown divergent copies are preserved. Back them up before merging offline. A document provider may not support atomic replacement, so keep an independent backup.
 
 </details>
 
@@ -75,6 +92,20 @@ At sign-in, choose the vault and insert its paired drive. Reinsert it if already
 
 ## Build from source
 
+### Android build
+
+Use JDK 21, Android SDK 36 and the checked-in Gradle wrapper. Set `ANDROID_HOME` or open the `android` directory in Android Studio.
+
+```powershell
+cd android
+.\gradlew.bat assembleDebug lintDebug
+.\gradlew.bat installDebug
+```
+
+The debug application ID is `io.stillkey.debug`. Keep it for testing only. For regular use run `assembleRelease` and sign the unsigned APK with your own private Android signing key. Keep that key safe for future updates. See [device checks](android/README.md).
+
+### Windows build
+
 Use Windows x64, Python 3.13, and the ModernQt wheel attached to the [first release](https://github.com/Spaceman582/Stillkey/releases/tag/v0.1.0). Run the following in PowerShell from the checkout.
 
 ```powershell
@@ -93,7 +124,7 @@ The build produces <code>dist/Stillkey/Stillkey.exe</code>. The QR interoperabil
 
 Stillkey is designed to protect a locked vault file copied off disk. An unlocked vault exposes decrypted information to the running app and potentially to other privileged software. Clipboard and screen-capture protections depend on Windows and other software. Use a trusted device and keep an independent encrypted backup.
 
-This preview has had no independent security review. USB enrollment was tested with simulated removable drives and real Windows DPAPI. Native USB formatting and Android round trips still need disposable-hardware testing.
+This preview has had no independent security review. USB enrollment was tested with simulated removable drives and real Windows DPAPI. Native USB formatting remains untested. Android checks used disposable credentials on a physical Android 15 phone, including biometric unlock and KDBX exchange with Windows. Test a backup before using the app for important data.
 
 ## License
 

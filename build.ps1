@@ -10,3 +10,6 @@ $screenshots = 'docs/screenshots/setup.png', 'docs/screenshots/vault-dark.png', 
 New-Item -ItemType Directory -Force dist/Stillkey/docs/screenshots | Out-Null
 Copy-Item -LiteralPath docs/third-party.md -Destination dist/Stillkey/docs/
 Copy-Item -LiteralPath $screenshots -Destination dist/Stillkey/docs/screenshots/
+Copy-Item -Path docs/screenshots/android-*.png -Destination dist/Stillkey/docs/screenshots/
+New-Item -ItemType Directory -Force dist/Stillkey/android | Out-Null
+Copy-Item -LiteralPath android/README.md -Destination dist/Stillkey/android/

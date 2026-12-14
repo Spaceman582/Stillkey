@@ -122,6 +122,28 @@ window.setProperty("page", "import")
 snap("review")
 assert bridge.run("import", {})["ok"]
 window.setProperty("page", "view")
+example = next(r for r in bridge.rows if r["site"] == "example.com")
+window.setProperty("uid", example["uid"])
+QTest.qWait(220)
+from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtGui import QImage
+sample = QImage(32, 32, QImage.Format_RGBA8888)
+sample.fill(Qt.green)
+buf = QBuffer()
+buf.open(QIODevice.WriteOnly)
+assert sample.save(buf, "PNG")
+with patch("siteicons.download", return_value=bytes(buf.data())) as download:
+    click("getIcon")
+    click("downloadIcon")
+    for _ in range(50):
+        if not bridge.iconBusy:
+            break
+        QTest.qWait(50)
+    download.assert_called_once_with("example.com")
+    assert sum(bool(row["icon"]) for row in bridge.rows) == 8
+snap("icon")
+assert bridge.run("removeIcon", {"uid": example["uid"], "site": example["site"]})["ok"]
+assert all(not row["icon"] for row in bridge.rows)
 window.setProperty("uid", ident)
 snap("detail")
 before_theme = bridge.v.path.read_bytes()
